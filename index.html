@@ -28,6 +28,11 @@
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px;
           padding: 14px; margin-bottom: 12px; }
   h2 { margin: 0 0 10px; font-size: 17px; display: flex; justify-content: space-between; }
+  .lbl { display: block; font-size: 14px; color: var(--muted); margin: 0 0 4px 2px; }
+  select { width: 100%; font: inherit; color: var(--text); background: var(--card); -webkit-appearance: none; appearance: none;
+           border: 1px solid var(--border); border-radius: 10px; padding: 11px 36px 11px 12px; margin-bottom: 10px;
+           background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+           background-position: calc(100% - 18px) 50%, calc(100% - 12px) 50%; background-size: 6px 6px; background-repeat: no-repeat; }
   input[type=email], textarea { width: 100%; font: inherit; color: var(--text); background: transparent;
           border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; margin-bottom: 10px; }
   textarea { resize: vertical; }
@@ -49,10 +54,36 @@
   .status { margin: 10px 0 0; min-height: 1.4em; font-size: 15px; }
   .status.ok { color: var(--ok); } .status.err { color: var(--err); }
   #shareBtn { width: 100%; margin-top: 8px; }
+  /* Eingebaute Kamera */
+  #camBox { position: fixed; inset: 0; z-index: 50; background: #000; display: flex; flex-direction: column; }
+  #camBox[hidden] { display: none; }
+  #camVideo { flex: 1; width: 100%; min-height: 0; object-fit: contain; background: #000; }
+  .cam-top { position: absolute; top: 0; left: 0; right: 0; padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
+             color: #fff; font-size: 18px; font-weight: 600; text-align: center; text-shadow: 0 1px 3px #000; }
+  .cam-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+             padding: 18px 24px calc(18px + env(safe-area-inset-bottom)); background: #000; }
+  .cam-bar .side { width: 96px; }
+  #camShot { width: 78px; height: 78px; border-radius: 50%; padding: 0; background: #fff;
+             border: 5px solid #888; box-shadow: 0 0 0 3px #fff; }
+  #camShot:active { transform: scale(.92); }
+  #camDone { background: #fff; color: #000; font-weight: 700; width: 96px; }
+  #camFlash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  #camFlash.on { animation: flash .25s ease-out; }
+  @keyframes flash { from { opacity: .8; } to { opacity: 0; } }
 </style>
 </head>
 <body>
 <header><h1>📷 Fotodoku</h1></header>
+<div id="camBox" hidden>
+  <video id="camVideo" playsinline muted autoplay></video>
+  <div class="cam-top">Foto <span id="camCount">0 / 10</span></div>
+  <div id="camFlash"></div>
+  <div class="cam-bar">
+    <span class="side"></span>
+    <button id="camShot" type="button" aria-label="Auslösen"></button>
+    <button id="camDone" type="button">Fertig</button>
+  </div>
+</div>
 <main>
   <section class="card">
     <h2>Standort</h2>
@@ -66,15 +97,19 @@
   <section class="card">
     <h2>Fotos <span id="count" class="muted">0 / 10</span></h2>
     <div id="grid" class="grid"></div>
-    <button id="camBtn" class="primary big" type="button">Foto aufnehmen</button>
+    <button id="camBtn" class="primary big" type="button">Kamera öffnen</button>
     <input id="camInput" type="file" accept="image/*" capture="environment" hidden>
     <label class="check"><input type="checkbox" id="stamp" checked> Adresse und Uhrzeit ins Foto einblenden</label>
   </section>
 
   <section class="card">
     <h2>Versand</h2>
-    <input type="email" id="mail1" placeholder="E-Mail-Adresse 1" autocomplete="off" inputmode="email">
-    <input type="email" id="mail2" placeholder="E-Mail-Adresse 2 (optional)" autocomplete="off" inputmode="email">
+    <label class="lbl" for="sel1">Empfänger 1</label>
+    <select id="sel1"></select>
+    <input type="email" id="mail1" placeholder="Andere E-Mail-Adresse" autocomplete="off" inputmode="email" hidden>
+    <label class="lbl" for="sel2">Empfänger 2</label>
+    <select id="sel2"></select>
+    <input type="email" id="mail2" placeholder="Andere E-Mail-Adresse" autocomplete="off" inputmode="email" hidden>
     <textarea id="note" rows="2" placeholder="Notiz (optional)"></textarea>
     <button id="sendBtn" class="primary big" type="button" disabled>Fotos senden</button>
     <button id="shareBtn" class="secondary" type="button" hidden>Stattdessen über Mail-App teilen</button>
@@ -87,17 +122,23 @@
 const CONFIG = {
   SEND_URL: 'https://script.google.com/macros/s/AKfycbz1zwbYJcvVbRXD6DHb6xbWe50RFhH5QQUyKGIEKd4rEfPa7Kwl5woQqUJaMOdcF0vR/exec', // https://script.google.com/macros/s/…/exec
   ACCESS_KEY: 'Fotodoku2026-Alp001!',   // muss mit ACCESS_KEY im Google-Skript übereinstimmen
-  MIN_PHOTOS: 5,
+  MIN_PHOTOS: 1,
   MAX_PHOTOS: 10,
   TARGET_MIN: 300 * 1024,        // Zielgröße je Foto: 300–400 KB
   TARGET_MAX: 400 * 1024,
-  MAX_EDGE: 2048                 // längste Bildkante in Pixeln (Start)
+  MAX_EDGE: 2048,                // längste Bildkante in Pixeln (Start)
+  // Empfänger zur Auswahl in den Dropdown-Listen
+  RECIPIENTS: [
+    'info@dressler-bs.de',
+    'thomas.alp@dressler-bs.de'
+  ]
 };
 
 /* Fotos liegen nur im Arbeitsspeicher – kein localStorage, keine IndexedDB. */
 let photos = [];   // { blob, url }
 let coords = null; // { lat, lon, acc }
 let busy = false;
+let pending = 0;   // Fotos, die gerade noch verkleinert werden
 
 const $ = id => document.getElementById(id);
 const el = {
@@ -106,6 +147,21 @@ const el = {
   mail1: $('mail1'), mail2: $('mail2'), note: $('note'),
   sendBtn: $('sendBtn'), shareBtn: $('shareBtn'), status: $('status')
 };
+
+/* ===== Empfänger-Auswahl ===== */
+const OTHER = '__andere__';
+function fillSelect(sel, input, withNone, preset) {
+  const opts = (withNone ? [['', '– kein zweiter Empfänger –']] : [])
+    .concat(CONFIG.RECIPIENTS.map(a => [a, a]), [[OTHER, 'Andere Adresse eingeben …']]);
+  sel.innerHTML = '';
+  opts.forEach(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); });
+  sel.value = preset;
+  sel.onchange = () => { input.hidden = sel.value !== OTHER; if (!input.hidden) input.focus(); };
+}
+const recipient = (sel, input) => sel.value === OTHER ? input.value.trim() : sel.value;
+fillSelect($('sel1'), $('mail1'), false, CONFIG.RECIPIENTS[0] || OTHER);
+fillSelect($('sel2'), $('mail2'), true, '');
+if ($('sel1').value === OTHER) $('mail1').hidden = false;
 
 function setStatus(msg, type = '') { el.status.textContent = msg; el.status.className = 'status ' + type; }
 const kb = b => Math.round(b / 1024) + ' KB';
@@ -207,12 +263,16 @@ function render() {
     el.grid.appendChild(d);
   });
   el.count.textContent = `${photos.length} / ${CONFIG.MAX_PHOTOS}`;
-  el.camBtn.disabled = busy || photos.length >= CONFIG.MAX_PHOTOS;
-  el.camBtn.textContent = photos.length >= CONFIG.MAX_PHOTOS ? 'Maximum erreicht' : 'Foto aufnehmen';
-  const ready = !busy && photos.length >= CONFIG.MIN_PHOTOS;
+  const full = photos.length + pending >= CONFIG.MAX_PHOTOS;
+  el.camBtn.disabled = busy || full;
+  el.camBtn.textContent = full ? 'Maximum erreicht' : (photos.length ? 'Weitere Fotos aufnehmen' : 'Kamera öffnen');
+  const ready = !busy && pending === 0 && photos.length >= CONFIG.MIN_PHOTOS;
+  if (pending) setStatus('Fotos werden verkleinert …');
+  else if (el.status.textContent === 'Fotos werden verkleinert …') setStatus('');
   el.sendBtn.disabled = !ready;
   el.sendBtn.textContent = photos.length < CONFIG.MIN_PHOTOS
-    ? `Noch ${CONFIG.MIN_PHOTOS - photos.length} Foto(s) nötig` : `${photos.length} Fotos senden`;
+    ? (photos.length === 0 ? 'Erst Fotos aufnehmen' : `Noch ${CONFIG.MIN_PHOTOS - photos.length} Foto(s) nötig`)
+    : (photos.length === 1 ? '1 Foto senden' : `${photos.length} Fotos senden`);
   el.shareBtn.disabled = !ready;
 }
 
@@ -223,22 +283,76 @@ function clearAll() {
   render();
 }
 
-el.camBtn.onclick = () => el.camInput.click();
-el.camInput.onchange = async () => {
+/* Fotos nacheinander verkleinern, damit man schnell hintereinander auslösen kann */
+let queue = Promise.resolve();
+function addPhoto(file) {
+  pending++; render();
+  const now = new Date().toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+  const lines = el.stamp.checked ? [el.address.value.trim() || gpsText(), now].filter(Boolean) : null;
+  queue = queue.then(async () => {
+    try {
+      const blob = await compress(file, lines);
+      photos.push({ blob, url: URL.createObjectURL(blob) });
+    } catch {
+      setStatus('Ein Foto konnte nicht verarbeitet werden.', 'err');
+    }
+    pending--; render(); updateCam();
+  });
+}
+
+/* ===== Eingebaute Kamera (ohne Bestätigen nach jedem Foto) ===== */
+const cam = {
+  box: $('camBox'), video: $('camVideo'), shot: $('camShot'), done: $('camDone'),
+  count: $('camCount'), flash: $('camFlash'), stream: null
+};
+function updateCam() {
+  const n = photos.length + pending;
+  cam.count.textContent = `${n} / ${CONFIG.MAX_PHOTOS}`;
+  cam.shot.disabled = n >= CONFIG.MAX_PHOTOS;
+  if (n >= CONFIG.MAX_PHOTOS && cam.stream) setTimeout(closeCam, 400);
+}
+async function openCam() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { el.camInput.click(); return; }
+  try {
+    cam.stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 4032 }, height: { ideal: 3024 } }
+    });
+  } catch {
+    // Kein Kamerazugriff erlaubt → normale Kamera-App als Ersatz
+    el.camInput.click(); return;
+  }
+  cam.video.srcObject = cam.stream;
+  cam.box.hidden = false;
+  document.body.style.overflow = 'hidden';
+  try { await cam.video.play(); } catch {}
+  updateCam();
+}
+function closeCam() {
+  if (cam.stream) cam.stream.getTracks().forEach(t => t.stop());
+  cam.stream = null;
+  cam.video.srcObject = null;
+  cam.box.hidden = true;
+  document.body.style.overflow = '';
+}
+cam.shot.onclick = () => {
+  const v = cam.video;
+  if (!v.videoWidth || photos.length + pending >= CONFIG.MAX_PHOTOS) return;
+  const c = document.createElement('canvas');
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  cam.flash.classList.remove('on'); void cam.flash.offsetWidth; cam.flash.classList.add('on');
+  if (navigator.vibrate) navigator.vibrate(30);
+  c.toBlob(b => { c.width = c.height = 0; if (b) addPhoto(b); }, 'image/jpeg', 0.95);
+};
+cam.done.onclick = closeCam;
+document.addEventListener('visibilitychange', () => { if (document.hidden) closeCam(); });
+
+el.camBtn.onclick = openCam;
+el.camInput.onchange = () => {
   const file = el.camInput.files[0];
   el.camInput.value = '';
-  if (!file) return;
-  busy = true; render(); setStatus('Foto wird verkleinert …');
-  try {
-    const now = new Date().toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
-    const lines = el.stamp.checked ? [el.address.value.trim() || gpsText(), now].filter(Boolean) : null;
-    const blob = await compress(file, lines);
-    photos.push({ blob, url: URL.createObjectURL(blob) });
-    setStatus('');
-  } catch (e) {
-    setStatus('Foto konnte nicht verarbeitet werden.', 'err');
-  }
-  busy = false; render();
+  if (file) addPhoto(file);
 };
 
 /* ===== Versand über Gmail (Google Apps Script) ===== */
@@ -254,7 +368,7 @@ function fileName(i) {
 }
 
 el.sendBtn.onclick = async () => {
-  const m1 = el.mail1.value.trim(), m2 = el.mail2.value.trim();
+  const m1 = recipient($('sel1'), el.mail1), m2 = recipient($('sel2'), el.mail2);
   if (!validMail(m1)) { setStatus('Bitte eine gültige erste E-Mail-Adresse eingeben.', 'err'); el.mail1.focus(); return; }
   if (m2 && !validMail(m2)) { setStatus('Die zweite E-Mail-Adresse ist ungültig.', 'err'); el.mail2.focus(); return; }
 
