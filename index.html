@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f3a5f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fotodoku">
+<title>Fotodoku</title>
+<style>
+  :root {
+    --bg: #f2f4f7; --card: #ffffff; --text: #1b2430; --muted: #667085;
+    --primary: #1f3a5f; --primary-text: #ffffff; --border: #d0d5dd;
+    --ok: #1a7f37; --err: #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f141a; --card: #1a222c; --text: #e6e9ee; --muted: #98a2b3;
+            --primary: #4a7bbd; --border: #334155; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         padding-bottom: env(safe-area-inset-bottom); }
+  header { background: var(--primary); color: var(--primary-text);
+           padding: calc(12px + env(safe-area-inset-top)) 16px 12px; }
+  header h1 { margin: 0; font-size: 20px; }
+  main { max-width: 720px; margin: 0 auto; padding: 12px 16px 24px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+          padding: 14px; margin-bottom: 12px; }
+  h2 { margin: 0 0 10px; font-size: 17px; display: flex; justify-content: space-between; }
+  input[type=email], textarea { width: 100%; font: inherit; color: var(--text); background: transparent;
+          border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; margin-bottom: 10px; }
+  textarea { resize: vertical; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 12px 16px; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  .primary { background: var(--primary); color: var(--primary-text); font-weight: 600; }
+  .secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  .big { width: 100%; padding: 16px; font-size: 18px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .check { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 15px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .thumb { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: #000; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb .del { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0;
+                border-radius: 50%; background: rgba(0,0,0,.65); color: #fff; font-size: 16px; }
+  .thumb .size { position: absolute; left: 0; right: 0; bottom: 0; font-size: 11px; color: #fff;
+                 background: rgba(0,0,0,.55); padding: 2px 5px; }
+  .status { margin: 10px 0 0; min-height: 1.4em; font-size: 15px; }
+  .status.ok { color: var(--ok); } .status.err { color: var(--err); }
+  #shareBtn { width: 100%; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header><h1>📷 Fotodoku</h1></header>
+<main>
+  <section class="card">
+    <h2>Standort</h2>
+    <textarea id="address" rows="2" placeholder="Wird ermittelt …"></textarea>
+    <div class="row">
+      <button id="locBtn" class="secondary" type="button">Standort neu ermitteln</button>
+      <span id="locStatus" class="muted"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Fotos <span id="count" class="muted">0 / 10</span></h2>
+    <div id="grid" class="grid"></div>
+    <button id="camBtn" class="primary big" type="button">Foto aufnehmen</button>
+    <input id="camInput" type="file" accept="image/*" capture="environment" hidden>
+    <label class="check"><input type="checkbox" id="stamp" checked> Adresse und Uhrzeit ins Foto einblenden</label>
+  </section>
+
+  <section class="card">
+    <h2>Versand</h2>
+    <input type="email" id="mail1" placeholder="E-Mail-Adresse 1" autocomplete="off" inputmode="email">
+    <input type="email" id="mail2" placeholder="E-Mail-Adresse 2 (optional)" autocomplete="off" inputmode="email">
+    <textarea id="note" rows="2" placeholder="Notiz (optional)"></textarea>
+    <button id="sendBtn" class="primary big" type="button" disabled>Fotos senden</button>
+    <button id="shareBtn" class="secondary" type="button" hidden>Stattdessen über Mail-App teilen</button>
+    <p id="status" class="status"></p>
+  </section>
+</main>
+
+<script>
+/* ===== Einstellungen ===== */
+const CONFIG = {
+  SEND_URL: 'https://script.google.com/macros/s/AKfycbz1zwbYJcvVbRXD6DHb6xbWe50RFhH5QQUyKGIEKd4rEfPa7Kwl5woQqUJaMOdcF0vR/exec', // https://script.google.com/macros/s/…/exec
+  ACCESS_KEY: 'Fotodoku2026-Alp001!',   // muss mit ACCESS_KEY im Google-Skript übereinstimmen
+  MIN_PHOTOS: 5,
+  MAX_PHOTOS: 10,
+  TARGET_MIN: 300 * 1024,        // Zielgröße je Foto: 300–400 KB
+  TARGET_MAX: 400 * 1024,
+  MAX_EDGE: 2048                 // längste Bildkante in Pixeln (Start)
+};
+
+/* Fotos liegen nur im Arbeitsspeicher – kein localStorage, keine IndexedDB. */
+let photos = [];   // { blob, url }
+let coords = null; // { lat, lon, acc }
+let busy = false;
+
+const $ = id => document.getElementById(id);
+const el = {
+  address: $('address'), locBtn: $('locBtn'), locStatus: $('locStatus'),
+  grid: $('grid'), count: $('count'), camBtn: $('camBtn'), camInput: $('camInput'), stamp: $('stamp'),
+  mail1: $('mail1'), mail2: $('mail2'), note: $('note'),
+  sendBtn: $('sendBtn'), shareBtn: $('shareBtn'), status: $('status')
+};
+
+function setStatus(msg, type = '') { el.status.textContent = msg; el.status.className = 'status ' + type; }
+const kb = b => Math.round(b / 1024) + ' KB';
+const validMail = s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+
+/* ===== Standort & Adresse ===== */
+function locate() {
+  if (!('geolocation' in navigator)) { el.locStatus.textContent = 'Kein GPS verfügbar'; return; }
+  el.locStatus.textContent = 'Ermittle Standort …';
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const { latitude: lat, longitude: lon, accuracy: acc } = pos.coords;
+    coords = { lat, lon, acc };
+    el.locStatus.textContent = `Genauigkeit ca. ${Math.round(acc)} m`;
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&accept-language=de&lat=${lat}&lon=${lon}`;
+      const r = await fetch(url, { headers: { 'Accept': 'application/json' } });
+      const a = (await r.json()).address || {};
+      const street = [a.road || a.pedestrian || a.footway || a.path || a.square, a.house_number].filter(Boolean).join(' ');
+      const city = a.city || a.town || a.village || a.municipality || a.hamlet || '';
+      const place = [a.postcode, city].filter(Boolean).join(' ');
+      el.address.value = [street, place].filter(Boolean).join(', ') || gpsText();
+    } catch {
+      el.address.value = gpsText();
+      el.locStatus.textContent += ' – Adresse nicht gefunden';
+    }
+  }, err => {
+    el.locStatus.textContent = err.code === 1 ? 'Standortzugriff verweigert' : 'Standort nicht ermittelbar';
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+}
+const gpsText = () => coords ? `GPS ${coords.lat.toFixed(5)}, ${coords.lon.toFixed(5)}` : '';
+
+/* ===== Bildverarbeitung ===== */
+async function loadImage(file) {
+  if ('createImageBitmap' in window) {
+    try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch {}
+  }
+  return new Promise((res, rej) => {
+    const img = new Image(), u = URL.createObjectURL(file);
+    img.onload = () => { URL.revokeObjectURL(u); res(img); };
+    img.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Bild nicht lesbar')); };
+    img.src = u;
+  });
+}
+const toBlob = (c, q) => new Promise(r => c.toBlob(r, 'image/jpeg', q));
+
+function drawStamp(ctx, w, h, lines) {
+  const fs = Math.max(14, Math.round(Math.min(w, h) * 0.032));
+  const pad = Math.round(fs * 0.6);
+  const boxH = lines.length * fs * 1.3 + pad * 2;
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(0, h - boxH, w, boxH);
+  ctx.fillStyle = '#fff';
+  ctx.font = `600 ${fs}px -apple-system, Roboto, sans-serif`;
+  ctx.textBaseline = 'top';
+  lines.forEach((t, i) => ctx.fillText(t, pad, h - boxH + pad + i * fs * 1.3, w - pad * 2));
+}
+
+async function compress(file, stampLines) {
+  const src = await loadImage(file);
+  const w0 = src.width, h0 = src.height;
+  let edge = CONFIG.MAX_EDGE, result = null, fallback = null;
+
+  for (let attempt = 0; attempt < 5 && !result; attempt++) {
+    const s = Math.min(1, edge / Math.max(w0, h0));
+    const w = Math.round(w0 * s), h = Math.round(h0 * s);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(src, 0, 0, w, h);
+    if (stampLines) drawStamp(ctx, w, h, stampLines);
+
+    // Qualität per Binärsuche so wählen, dass das Foto möglichst nah unter 400 KB liegt
+    let lo = 0.35, hi = 0.95;
+    for (let i = 0; i < 7; i++) {
+      const q = (lo + hi) / 2;
+      const b = await toBlob(c, q);
+      fallback = b;
+      if (b.size > CONFIG.TARGET_MAX) hi = q;
+      else { result = b; lo = q; if (b.size >= CONFIG.TARGET_MIN) break; }
+    }
+    c.width = c.height = 0; // Speicher freigeben
+    edge = Math.round(edge * 0.8);
+  }
+  if (src.close) src.close();
+  return result || fallback;
+}
+
+/* ===== Fotos verwalten ===== */
+function render() {
+  el.grid.innerHTML = '';
+  photos.forEach((p, i) => {
+    const d = document.createElement('div');
+    d.className = 'thumb';
+    d.innerHTML = `<img src="${p.url}" alt="Foto ${i + 1}"><span class="size">${i + 1} · ${kb(p.blob.size)}</span>`;
+    const del = document.createElement('button');
+    del.className = 'del'; del.type = 'button'; del.textContent = '×'; del.setAttribute('aria-label', 'Foto löschen');
+    del.onclick = () => { URL.revokeObjectURL(p.url); photos.splice(i, 1); render(); };
+    d.appendChild(del);
+    el.grid.appendChild(d);
+  });
+  el.count.textContent = `${photos.length} / ${CONFIG.MAX_PHOTOS}`;
+  el.camBtn.disabled = busy || photos.length >= CONFIG.MAX_PHOTOS;
+  el.camBtn.textContent = photos.length >= CONFIG.MAX_PHOTOS ? 'Maximum erreicht' : 'Foto aufnehmen';
+  const ready = !busy && photos.length >= CONFIG.MIN_PHOTOS;
+  el.sendBtn.disabled = !ready;
+  el.sendBtn.textContent = photos.length < CONFIG.MIN_PHOTOS
+    ? `Noch ${CONFIG.MIN_PHOTOS - photos.length} Foto(s) nötig` : `${photos.length} Fotos senden`;
+  el.shareBtn.disabled = !ready;
+}
+
+function clearAll() {
+  photos.forEach(p => URL.revokeObjectURL(p.url));
+  photos = [];
+  el.camInput.value = '';
+  render();
+}
+
+el.camBtn.onclick = () => el.camInput.click();
+el.camInput.onchange = async () => {
+  const file = el.camInput.files[0];
+  el.camInput.value = '';
+  if (!file) return;
+  busy = true; render(); setStatus('Foto wird verkleinert …');
+  try {
+    const now = new Date().toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+    const lines = el.stamp.checked ? [el.address.value.trim() || gpsText(), now].filter(Boolean) : null;
+    const blob = await compress(file, lines);
+    photos.push({ blob, url: URL.createObjectURL(blob) });
+    setStatus('');
+  } catch (e) {
+    setStatus('Foto konnte nicht verarbeitet werden.', 'err');
+  }
+  busy = false; render();
+};
+
+/* ===== Versand über Gmail (Google Apps Script) ===== */
+const blobToBase64 = b => new Promise((res, rej) => {
+  const fr = new FileReader();
+  fr.onload = () => res(String(fr.result).split(',')[1]);
+  fr.onerror = rej;
+  fr.readAsDataURL(b);
+});
+function fileName(i) {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `Foto_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}_${p(i + 1)}.jpg`;
+}
+
+el.sendBtn.onclick = async () => {
+  const m1 = el.mail1.value.trim(), m2 = el.mail2.value.trim();
+  if (!validMail(m1)) { setStatus('Bitte eine gültige erste E-Mail-Adresse eingeben.', 'err'); el.mail1.focus(); return; }
+  if (m2 && !validMail(m2)) { setStatus('Die zweite E-Mail-Adresse ist ungültig.', 'err'); el.mail2.focus(); return; }
+
+  busy = true; render(); setStatus('Wird gesendet …');
+  try {
+    const payload = {
+      key: CONFIG.ACCESS_KEY,
+      to: [m1, m2].filter(Boolean),
+      address: el.address.value.trim(),
+      note: el.note.value.trim(),
+      lat: coords ? coords.lat : null,
+      lon: coords ? coords.lon : null,
+      time: new Date().toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }),
+      photos: await Promise.all(photos.map(async (p, i) => ({ name: fileName(i), data: await blobToBase64(p.blob) })))
+    };
+    // text/plain vermeidet eine CORS-Vorabanfrage, die Google Apps Script nicht beantwortet
+    const r = await fetch(CONFIG.SEND_URL, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) {
+      clearAll();
+      el.note.value = '';
+      setStatus('✓ Gesendet. Die Fotos wurden vom Gerät entfernt.', 'ok');
+    } else {
+      setStatus('Versand fehlgeschlagen: ' + (j.error || `Serverfehler ${r.status}`), 'err');
+    }
+  } catch {
+    setStatus('Keine Verbindung zum Server. Fotos bleiben bis zum erneuten Versuch erhalten.', 'err');
+  }
+  busy = false; render();
+};
+
+/* Alternative ohne Server: System-Teilen-Menü (Mail-App wählen) */
+el.shareBtn.onclick = async () => {
+  const files = photos.map((p, i) => new File([p.blob], fileName(i), { type: 'image/jpeg' }));
+  const text = [el.address.value.trim(), el.note.value.trim()].filter(Boolean).join('\n');
+  try {
+    await navigator.share({ files, title: 'Fotodokumentation', text });
+    clearAll();
+    setStatus('✓ Geteilt. Die Fotos wurden vom Gerät entfernt.', 'ok');
+  } catch (e) {
+    if (e.name !== 'AbortError') setStatus('Teilen nicht möglich.', 'err');
+  }
+};
+if (navigator.canShare) {
+  try {
+    const test = new File([new Blob(['x'], { type: 'image/jpeg' })], 't.jpg', { type: 'image/jpeg' });
+    if (navigator.canShare({ files: [test] })) el.shareBtn.hidden = false;
+  } catch {}
+}
+
+el.locBtn.onclick = locate;
+el.count.textContent = `0 / ${CONFIG.MAX_PHOTOS}`;
+render();
+locate();
+</script>
+</body>
+</html>
